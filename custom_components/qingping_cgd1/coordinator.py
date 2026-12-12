@@ -22,9 +22,9 @@ from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceIn
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from qingping_cgd1.client import QingpingCGD1Client
 from qingping_cgd1.exceptions import AuthError, QingpingError
 
+from .client import QingpingClient, pick_custom_slot
 from .const import (
     CONF_MATCH_HA_TIMEZONE,
     CONF_SYNC_INTERVAL_HOURS,
@@ -198,14 +198,33 @@ class QingpingControlCoordinator(DataUpdateCoordinator[QingpingControlData]):
         """Push the current time to the device."""
         await self._write(lambda client: client.sync_time())
 
-    def _client(self) -> QingpingCGD1Client:
+    async def async_upload_ringtone(
+        self, audio: bytes, slot: str, *, select: bool
+    ) -> bytes:
+        """Upload padded PCM into a custom slot; return the slot's signature."""
+        signature = b""
+
+        async def action(client: QingpingClient) -> None:
+            nonlocal signature
+            settings = await client.read_settings()
+            signature = pick_custom_slot(slot, settings.ringtone_signature)
+            await client.upload_ringtone(audio, signature)
+            if select:
+                await client.write_settings(
+                    dataclasses.replace(settings, ringtone_signature=signature)
+                )
+
+        await self._write(action)
+        return signature
+
+    def _client(self) -> QingpingClient:
         device = async_ble_device_from_address(
             self.hass, self.address, connectable=True
         )
         if device is None:
             msg = f"{self.address} is not currently reachable over Bluetooth"
             raise UpdateFailed(msg)
-        return QingpingCGD1Client(device, self._token)
+        return QingpingClient(device, self._token)
 
     def _require_data(self) -> QingpingControlData:
         # See device_info: `data` is really optional pre-refresh despite the
@@ -215,9 +234,7 @@ class QingpingControlCoordinator(DataUpdateCoordinator[QingpingControlData]):
             raise HomeAssistantError(msg)
         return self.data
 
-    async def _write(
-        self, action: Callable[[QingpingCGD1Client], Awaitable[None]]
-    ) -> None:
+    async def _write(self, action: Callable[[QingpingClient], Awaitable[None]]) -> None:
         client = self._client()
         try:
             async with client:
