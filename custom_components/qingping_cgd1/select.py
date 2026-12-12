@@ -1,4 +1,4 @@
-"""Select controls for language, time format and temperature unit."""
+"""Select controls for language, time format, temperature unit and alarm sound."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from homeassistant.const import EntityCategory
 
 from qingping_cgd1.models import Language
 
+from .const import RINGTONES
 from .entity import PARALLEL_UPDATES, QingpingControlEntity
 
 if TYPE_CHECKING:
@@ -25,11 +26,14 @@ if TYPE_CHECKING:
 __all__ = ["PARALLEL_UPDATES"]
 
 
+_RINGTONE_NAMES = {signature: name for name, signature in RINGTONES.items()}
+
+
 @dataclass(frozen=True, kw_only=True)
 class QingpingSelectDescription(SelectEntityDescription):
     """A select bound to one settings field."""
 
-    value_fn: Callable[[DeviceSettings], str]
+    value_fn: Callable[[DeviceSettings], str | None]
     setting_key: str
     parse_fn: Callable[[str], object]
 
@@ -61,6 +65,15 @@ _SELECTS: tuple[QingpingSelectDescription, ...] = (
         value_fn=lambda settings: "celsius" if settings.unit_celsius else "fahrenheit",
         setting_key="unit_celsius",
         parse_fn=lambda option: option == "celsius",
+    ),
+    QingpingSelectDescription(
+        key="alarm_sound",
+        translation_key="alarm_sound",
+        entity_category=EntityCategory.CONFIG,
+        options=list(RINGTONES),
+        value_fn=lambda settings: _RINGTONE_NAMES.get(settings.ringtone_signature),
+        setting_key="ringtone_signature",
+        parse_fn=RINGTONES.__getitem__,
     ),
 )
 

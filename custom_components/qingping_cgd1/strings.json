@@ -119,6 +119,22 @@
           "celsius": "Celsius",
           "fahrenheit": "Fahrenheit"
         }
+      },
+      "alarm_sound": {
+        "name": "Alarm sound",
+        "state": {
+          "beep": "Beep",
+          "digital": "Digital",
+          "digital_2": "Digital 2",
+          "cuckoo": "Cuckoo",
+          "telephone": "Telephone",
+          "exotic_guitar": "Exotic guitar",
+          "lively_piano": "Lively piano",
+          "story_piano": "Story piano",
+          "forest_piano": "Forest piano",
+          "custom_1": "Custom 1",
+          "custom_2": "Custom 2"
+        }
       }
     },
     "switch": {
@@ -196,6 +212,44 @@
         "device_id": {
           "name": "Device",
           "description": "The Qingping CGD1 clock(s) to target."
+        }
+      }
+    },
+    "upload_ringtone": {
+      "name": "Upload ringtone",
+      "description": "Convert an audio file (WAV, or anything ffmpeg reads) to the clock's format, upload it into a custom slot and optionally make it the alarm sound. The clock holds up to 12.28 s of audio.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Qingping CGD1 clock(s) to target."
+        },
+        "file": {
+          "name": "File",
+          "description": "Path to the audio file on the Home Assistant host, in an allowed folder such as /media or /config/www."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Skip this many seconds at the start of the file."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Keep at most this many seconds (the clock's limit is 12.28 s)."
+        },
+        "channel": {
+          "name": "Channel",
+          "description": "For stereo files: mix both channels, or use only the left or right one."
+        },
+        "normalize": {
+          "name": "Normalize",
+          "description": "Scale the audio to full volume."
+        },
+        "slot": {
+          "name": "Slot",
+          "description": "Custom slot to write. Auto uses the slot that is not currently active, because the clock may reject overwriting the active one."
+        },
+        "select": {
+          "name": "Make it the alarm sound",
+          "description": "Switch the clock to the uploaded sound after the upload."
         }
       }
     }

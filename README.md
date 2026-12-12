@@ -55,6 +55,9 @@ get the full control surface on top of the sensors.
   stored timezone offset no longer matches Home Assistant's current one,
   update it. This is what keeps the clock (and the next-alarm sensor)
   correct across a DST change.
+- **Custom alarm sounds**: upload any audio file (WAV, or anything ffmpeg
+  reads) into one of the clock's two custom slots, and pick the alarm sound
+  from the stock ones or your uploads.
 
 ## Installing through the Marketplace
 
@@ -136,6 +139,7 @@ periodic sync interval.
 | Language | Select | Chinese / English |
 | Time Format | Select | 24-hour / 12-hour |
 | Temperature Unit | Select | Celsius / Fahrenheit |
+| Alarm sound | Select | The 9 stock sounds, Custom 1 / Custom 2 (your uploads) |
 | Alarms | Switch | Master alarm enable |
 | Night Mode | Switch | |
 | Alarm 1-16 enabled | Switch | Only alarms 1 and 2 are enabled by default; enable the rest yourself |
@@ -186,11 +190,37 @@ target:
   device_id: <your clock's device id>
 ```
 
+### `qingping_cgd1.upload_ringtone`
+
+Convert an audio file to the clock's format (8 kHz mono 8-bit, at most
+12.28 s), upload it into a custom slot and make it the alarm sound.
+
+```yaml
+action: qingping_cgd1.upload_ringtone
+target:
+  device_id: <your clock's device id>
+data:
+  file: /media/alarm.mp3
+  start: 3.5        # optional: skip the first 3.5 s
+  duration: 10      # optional: keep at most 10 s (default: as much as fits)
+  channel: mix      # optional: mix, left or right, for stereo files
+  normalize: true   # optional: scale to full volume
+  slot: auto        # optional: auto, custom_1 or custom_2
+  select: true      # optional: false uploads without switching to it
+```
+
+- The file must be in a folder Home Assistant may read: `/media` or
+  `/config/www` by default, or one listed in `allowlist_external_dirs`.
+- WAV files are decoded directly; other formats go through the `ffmpeg` that
+  ships in the Home Assistant container.
+- `slot: auto` writes the custom slot that is not currently active, because
+  the clock may reject overwriting the sound it is set to. Uploads alternate
+  between Custom 1 and Custom 2.
+- The upload takes the Bluetooth connection for up to a minute.
+
 ## Limitations
 
-- Custom ringtones aren't supported. The clock can take an uploaded ringtone
-  (clOwOck documents the audio-transfer protocol), but it's fiddly and out of
-  scope here.
+- A custom sound plays at most 12.28 s per loop (the clock's 96 KiB limit).
 - The clock stores its timezone offset in 6-minute steps, so an unusual offset
   like +5:45 rounds slightly when the integration matches Home Assistant's
   timezone.
@@ -212,7 +242,7 @@ uninstall** to do both at once.
 The BLE protocol was mapped by
 [MrBoombastic/clOwOck](https://github.com/MrBoombastic/clOwOck), an Android app
 for the CGD1. Its reverse-engineered protocol notes (authentication, GATT
-layout, sensor and alarm formats) are what this integration and its library are
+layout, sensor, alarm and audio-transfer formats) are what this integration and its library are
 built from.
 
 ## Other options for this clock

@@ -36,9 +36,35 @@ DEFAULT_ENABLED_ALARM_SLOTS: Final = 2
 SERVICE_SET_ALARM: Final = "set_alarm"
 SERVICE_DELETE_ALARM: Final = "delete_alarm"
 SERVICE_SYNC_TIME: Final = "sync_time"
+SERVICE_UPLOAD_RINGTONE: Final = "upload_ringtone"
 
 ATTR_SLOT: Final = "slot"
 ATTR_DAYS: Final = "days"
 ATTR_SNOOZE: Final = "snooze"
 ATTR_ENABLED: Final = "enabled"
 ATTR_TIME: Final = "time"
+ATTR_FILE: Final = "file"
+ATTR_START: Final = "start"
+ATTR_DURATION: Final = "duration"
+ATTR_CHANNEL: Final = "channel"
+ATTR_NORMALIZE: Final = "normalize"
+ATTR_SELECT: Final = "select"
+
+# Ringtone signatures (bytes 16-19 of the settings blob). The stock sounds are
+# in the clock's firmware; the two custom slots take uploads, and uploads
+# alternate between them because the clock may reject overwriting the active one.
+CUSTOM_SLOT_1: Final = "custom_1"
+CUSTOM_SLOT_2: Final = "custom_2"
+RINGTONES: Final[dict[str, bytes]] = {
+    "beep": bytes.fromhex("fdc366a5"),
+    "digital": bytes.fromhex("0961bb77"),
+    "digital_2": bytes.fromhex("ba2c2c8c"),
+    "cuckoo": bytes.fromhex("ea2d4c02"),
+    "telephone": bytes.fromhex("791bacb3"),
+    "exotic_guitar": bytes.fromhex("1d019fd6"),
+    "lively_piano": bytes.fromhex("6e70b659"),
+    "story_piano": bytes.fromhex("8f004886"),
+    "forest_piano": bytes.fromhex("26522519"),
+    CUSTOM_SLOT_1: bytes.fromhex("deaddead"),
+    CUSTOM_SLOT_2: bytes.fromhex("beefbeef"),
+}

@@ -1,7 +1,8 @@
-"""Domain services for alarms and time sync."""
+"""Domain services for alarms, time sync and custom ringtones."""
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntryState
@@ -13,16 +14,26 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 from qingping_cgd1.const import ALARM_SLOT_COUNT
 from qingping_cgd1.models import Alarm, Weekday
 
+from .audio import MAX_SECONDS, AudioError, convert, pad
 from .const import (
+    ATTR_CHANNEL,
     ATTR_DAYS,
+    ATTR_DURATION,
     ATTR_ENABLED,
+    ATTR_FILE,
+    ATTR_NORMALIZE,
+    ATTR_SELECT,
     ATTR_SLOT,
     ATTR_SNOOZE,
+    ATTR_START,
     ATTR_TIME,
+    CUSTOM_SLOT_1,
+    CUSTOM_SLOT_2,
     DOMAIN,
     SERVICE_DELETE_ALARM,
     SERVICE_SET_ALARM,
     SERVICE_SYNC_TIME,
+    SERVICE_UPLOAD_RINGTONE,
 )
 
 if TYPE_CHECKING:
@@ -64,6 +75,25 @@ _DELETE_ALARM_SCHEMA = vol.Schema(
 )
 
 _SYNC_TIME_SCHEMA = vol.Schema({vol.Required(ATTR_DEVICE_ID): _DEVICE_IDS})
+
+_UPLOAD_RINGTONE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_DEVICE_ID): _DEVICE_IDS,
+        vol.Required(ATTR_FILE): cv.string,
+        vol.Optional(ATTR_START, default=0): vol.All(
+            vol.Coerce(float), vol.Range(min=0)
+        ),
+        vol.Optional(ATTR_DURATION): vol.All(
+            vol.Coerce(float), vol.Range(min=0.1, max=MAX_SECONDS)
+        ),
+        vol.Optional(ATTR_CHANNEL, default="mix"): vol.In(["mix", "left", "right"]),
+        vol.Optional(ATTR_NORMALIZE, default=False): cv.boolean,
+        vol.Optional(ATTR_SLOT, default="auto"): vol.In(
+            ["auto", CUSTOM_SLOT_1, CUSTOM_SLOT_2]
+        ),
+        vol.Optional(ATTR_SELECT, default=True): cv.boolean,
+    }
+)
 
 
 def _coordinator(hass: HomeAssistant, device_id: str) -> QingpingControlCoordinator:
@@ -115,6 +145,34 @@ def async_setup_services(hass: HomeAssistant) -> None:
             coordinator = _coordinator(hass, device_id)
             await coordinator.async_sync_time()
 
+    async def _upload_ringtone(call: ServiceCall) -> None:
+        path: str = call.data[ATTR_FILE]
+        if not hass.config.is_allowed_path(path):
+            msg = (
+                f"{path} is not in an allowed folder: use /media or /config/www, "
+                "or add its folder to allowlist_external_dirs"
+            )
+            raise ServiceValidationError(msg)
+        coordinators = [_coordinator(hass, d) for d in call.data[ATTR_DEVICE_ID]]
+        try:
+            pcm = await hass.async_add_executor_job(
+                partial(
+                    convert,
+                    path,
+                    start=call.data[ATTR_START],
+                    seconds=call.data.get(ATTR_DURATION),
+                    channel=call.data[ATTR_CHANNEL],
+                    normalize=call.data[ATTR_NORMALIZE],
+                )
+            )
+        except AudioError as err:
+            raise ServiceValidationError(str(err)) from err
+        audio = pad(pcm)
+        for coordinator in coordinators:
+            await coordinator.async_upload_ringtone(
+                audio, call.data[ATTR_SLOT], select=call.data[ATTR_SELECT]
+            )
+
     hass.services.async_register(
         DOMAIN, SERVICE_SET_ALARM, _set_alarm, schema=_SET_ALARM_SCHEMA
     )
@@ -123,4 +181,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN, SERVICE_SYNC_TIME, _sync_time, schema=_SYNC_TIME_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_UPLOAD_RINGTONE,
+        _upload_ringtone,
+        schema=_UPLOAD_RINGTONE_SCHEMA,
     )

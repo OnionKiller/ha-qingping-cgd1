@@ -193,10 +193,11 @@ def mock_client() -> Iterator[MagicMock]:
     client.write_alarm = AsyncMock()
     client.delete_alarm = AsyncMock()
     client.sync_time = AsyncMock()
+    client.upload_ringtone = AsyncMock()
 
     with (
         patch(
-            "custom_components.qingping_cgd1.coordinator.QingpingCGD1Client",
+            "custom_components.qingping_cgd1.coordinator.QingpingClient",
             return_value=client,
         ),
         patch(
