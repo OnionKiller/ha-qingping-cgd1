@@ -97,6 +97,7 @@ upload_ringtone:
     channel:
       selector:
         select:
+          translation_key: ringtone_channel
           options:
             - mix
             - left
@@ -107,6 +108,7 @@ upload_ringtone:
     slot:
       selector:
         select:
+          translation_key: ringtone_slot
           options:
             - auto
             - custom_1

@@ -214,9 +214,12 @@ data:
 - WAV files are decoded directly; other formats go through the `ffmpeg` that
   ships in the Home Assistant container.
 - `slot: auto` writes the custom slot that is not currently active, because
-  the clock may reject overwriting the sound it is set to. Uploads alternate
-  between Custom 1 and Custom 2.
-- The upload takes the Bluetooth connection for up to a minute.
+  the clock may reject overwriting the sound it is set to. When a stock sound
+  is active, that is Custom 1.
+- The upload takes the Bluetooth connection for up to a minute. If the link
+  drops, it reconnects once and starts the upload again.
+- Custom 1 and Custom 2 can be picked in the Alarm sound select even before
+  anything was uploaded to them.
 
 ## Limitations
 

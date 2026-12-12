@@ -59,7 +59,7 @@ class QingpingClient(QingpingCGD1Client):
                     await client.write_gatt_char(
                         DATA_WRITE_UUID, CMD_AUDIO_PACKET + packet, response=True
                     )
-                    if fut.done():
+                    if fut.done() and fut.result() != 0:
                         break
                     if offset + AUDIO_PACKET_BYTES < end:
                         await asyncio.sleep(_PACKET_DELAY)

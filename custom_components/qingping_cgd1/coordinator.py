@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from dataclasses import dataclass
 from datetime import timedelta
@@ -124,6 +125,8 @@ class QingpingControlCoordinator(DataUpdateCoordinator[QingpingControlData]):
         self.match_ha_timezone: bool = entry.options.get(
             CONF_MATCH_HA_TIMEZONE, DEFAULT_MATCH_HA_TIMEZONE
         )
+        # serialise BLE links
+        self._link_lock = asyncio.Lock()
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -148,7 +151,7 @@ class QingpingControlCoordinator(DataUpdateCoordinator[QingpingControlData]):
         """Connect, read the full control state, then auto-disconnect."""
         client = self._client()
         try:
-            async with client:
+            async with self._link_lock, client:
                 settings = await client.read_settings()
                 alarms = await client.read_alarms()
                 info = await client.read_firmware()
@@ -237,7 +240,7 @@ class QingpingControlCoordinator(DataUpdateCoordinator[QingpingControlData]):
     async def _write(self, action: Callable[[QingpingClient], Awaitable[None]]) -> None:
         client = self._client()
         try:
-            async with client:
+            async with self._link_lock, client:
                 await action(client)
         except AuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err

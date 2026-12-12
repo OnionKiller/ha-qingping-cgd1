@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import shutil
+import subprocess
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 import wave
@@ -31,6 +34,7 @@ if TYPE_CHECKING:
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 ALARM_SOUND = "select.qingping_alarm_clock_alarm_sound"
+FFMPEG = shutil.which("ffmpeg")
 
 
 def _write_wav(
@@ -44,6 +48,12 @@ def _write_wav(
             b"".join(s.to_bytes(2, "little", signed=True) for f in frames for s in f)
         )
     return str(path)
+
+
+def _to_flac(wav: str, flac: Path) -> str:
+    assert FFMPEG is not None
+    subprocess.run([FFMPEG, "-v", "error", "-i", wav, str(flac)], check=True)  # noqa: S603
+    return str(flac)
 
 
 # ---------- audio ----------
@@ -88,7 +98,54 @@ def test_pad_aligns_to_blocks() -> None:
     assert len(padded) == 1024
     assert padded[600] == 0
     assert set(padded[601:]) == {0xFF}
-    assert pad(b"\x80" * 512) == b"\x80" * 512
+
+
+def test_pad_adds_end_marker_to_aligned_audio() -> None:
+    """Audio that already fills whole blocks still gets the 00 end marker."""
+    padded = pad(b"\x80" * 512)
+    assert len(padded) == 1024
+    assert padded[512] == 0
+    assert set(padded[513:]) == {0xFF}
+
+
+def test_pad_fits_the_longest_clip(tmp_path: Path) -> None:
+    """The longest converted clip plus its end marker fits the clock."""
+    path = _write_wav(tmp_path / "long.wav", SAMPLE_RATE, 1, [(0,)] * SAMPLE_RATE * 20)
+    padded = pad(convert(path))
+    assert len(padded) == MAX_AUDIO_BYTES
+    assert padded[-1] == 0
+
+
+@pytest.mark.skipif(FFMPEG is None, reason="needs ffmpeg")
+def test_convert_mono_non_wav_with_channel(tmp_path: Path) -> None:
+    """left/right on a mono non-WAV file use its only channel, as for WAV."""
+    wav = _write_wav(tmp_path / "m.wav", SAMPLE_RATE, 1, [(16384,)] * 800)
+    flac = _to_flac(wav, tmp_path / "m.flac")
+    assert set(convert(flac, channel="right")) == {192}
+    assert set(convert(flac, channel="left")) == {192}
+
+
+@pytest.mark.skipif(FFMPEG is None, reason="needs ffmpeg")
+def test_convert_stereo_non_wav_picks_channel(tmp_path: Path) -> None:
+    """The ffmpeg path picks or mixes stereo channels like the WAV path."""
+    wav = _write_wav(tmp_path / "s.wav", SAMPLE_RATE, 2, [(16384, -16384)] * 800)
+    flac = _to_flac(wav, tmp_path / "s.flac")
+    assert set(convert(flac, channel="left")) == {192}
+    assert set(convert(flac, channel="right")) == {64}
+    assert set(convert(flac)) == {128}
+
+
+def test_convert_reports_unrunnable_ffmpeg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ffmpeg that cannot be started is an AudioError, not a raw OSError."""
+    broken = tmp_path / "ffmpeg"
+    broken.write_text("not a program")
+    monkeypatch.setattr(shutil, "which", lambda _: str(broken))
+    song = tmp_path / "song.mp3"
+    song.write_bytes(b"ID3 not really audio")
+    with pytest.raises(AudioError, match="ffmpeg"):
+        convert(str(song))
 
 
 def test_pick_custom_slot_alternates() -> None:
@@ -108,6 +165,7 @@ class _FakeLink:
     def __init__(self, client: QingpingClient, block_status: int = 0) -> None:
         self._client = client
         self.block_status = block_status
+        self.early_status: int | None = None
         self.writes: list[bytes] = []
         self.is_connected = True
 
@@ -116,6 +174,11 @@ class _FakeLink:
         self.writes.append(bytes(data))
         if data[:2] == b"\x08\x10":
             self._client._on_notify(None, bytearray(b"\x04\xff\x10\x00\x09"))
+        elif data[:2] == b"\x81\x08" and len(self.writes) % 4 == 2:
+            if self.early_status is not None:
+                self._client._on_notify(
+                    None, bytearray(b"\x04\xff\x08\x00" + bytes([self.early_status]))
+                )
         elif data[:2] == b"\x81\x08" and len(self.writes) % 4 == 1:
             self._client._on_notify(
                 None, bytearray(b"\x04\xff\x08\x00" + bytes([self.block_status]))
@@ -148,6 +211,28 @@ async def test_upload_fails_on_block_error() -> None:
     link.block_status = 0x07
     with pytest.raises(Exception, match="0x07"):
         await client.upload_ringtone(b"\x80" * 512, b"\xde\xad\xde\xad")
+
+
+async def test_upload_sends_whole_block_after_early_ok_ack() -> None:
+    """An OK ACK before a block's 4th packet does not cut the block short."""
+    client, link = _client()
+    link.early_status = 0
+    audio = bytes(range(256)) * 4  # two blocks
+    await client.upload_ringtone(audio, b"\xde\xad\xde\xad")
+    packets = link.writes[1:]
+    assert len(packets) == 8
+    assert b"".join(p[2:] for p in packets) == audio
+    client._cancel_idle_timer()
+
+
+async def test_upload_stops_on_early_error_ack() -> None:
+    """An error ACK before a block's 4th packet aborts at once."""
+    client, link = _client()
+    link.early_status = 0x07
+    with pytest.raises(Exception, match="0x07"):
+        await client.upload_ringtone(b"\x80" * 1024, b"\xde\xad\xde\xad")
+    assert len(link.writes) == 2  # init and the first packet
+    client._cancel_idle_timer()
 
 
 async def test_upload_rejects_unaligned_audio() -> None:
@@ -186,6 +271,46 @@ async def test_upload_service_converts_uploads_and_selects(
     assert signature == RINGTONES["custom_1"]
     written = mock_client.write_settings.await_args.args[0]
     assert written.ringtone_signature == RINGTONES["custom_1"]
+
+
+async def test_upload_blocks_other_connections(
+    hass: HomeAssistant,
+    enable_bluetooth: None,
+    mock_entry: MockConfigEntry,
+    mock_client: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """A refresh during an upload waits instead of opening a second link."""
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    path = _write_wav(tmp_path / "r.wav", SAMPLE_RATE, 1, [(0,)] * 100)
+    await _setup(hass, mock_entry)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_upload(*_: Any) -> None:
+        started.set()
+        await release.wait()
+
+    mock_client.upload_ringtone.side_effect = slow_upload
+    upload = hass.async_create_task(
+        hass.services.async_call(
+            DOMAIN,
+            "upload_ringtone",
+            {"device_id": await _device_id(hass), "file": path, "select": False},
+            blocking=True,
+        )
+    )
+    await started.wait()
+    reads = mock_client.read_firmware.await_count
+    coordinator = mock_entry.runtime_data.control
+    refresh = hass.async_create_task(coordinator.async_refresh())
+    for _ in range(10):
+        await asyncio.sleep(0)
+    overlapped = mock_client.read_firmware.await_count != reads
+    release.set()
+    await upload
+    await refresh
+    assert not overlapped
+    assert mock_client.read_firmware.await_count > reads
 
 
 async def test_upload_service_without_select(

@@ -253,5 +253,21 @@
         }
       }
     }
+  },
+  "selector": {
+    "ringtone_channel": {
+      "options": {
+        "mix": "Mix",
+        "left": "Left",
+        "right": "Right"
+      }
+    },
+    "ringtone_slot": {
+      "options": {
+        "auto": "Auto",
+        "custom_1": "Custom 1",
+        "custom_2": "Custom 2"
+      }
+    }
   }
 }

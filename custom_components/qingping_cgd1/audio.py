@@ -77,15 +77,12 @@ def _decode_ffmpeg(
 ) -> tuple[list[float], int]:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
-        msg = "not a WAV file, and ffmpeg is not installed to convert it"
+        msg = "not a PCM WAV file, and ffmpeg is not installed to convert it"
         raise AudioError(msg)
-    mix = {
-        "left": ["-af", "pan=mono|c0=c0"],
-        "right": ["-af", "pan=mono|c0=c1"],
-        "mix": ["-ac", "1"],
-    }[channel]
+    # mono fills both
     cmd = [ffmpeg, "-v", "error", "-ss", str(start), "-t", str(seconds), "-i", path]
-    cmd += [*mix, "-ar", str(SAMPLE_RATE), "-f", "s16le", "-"]
+    cmd += ["-af", "pan=stereo|FL=FL+FC|FR=FR+FC"]
+    cmd += ["-ar", str(SAMPLE_RATE), "-f", "s16le", "-"]
     try:
         result = subprocess.run(  # noqa: S603 -- fixed argv, no shell
             cmd, check=True, capture_output=True, timeout=_FFMPEG_TIMEOUT
@@ -96,10 +93,14 @@ def _decode_ffmpeg(
     except subprocess.TimeoutExpired as err:
         msg = "ffmpeg timed out"
         raise AudioError(msg) from err
-    pcm = array("h", result.stdout[: len(result.stdout) // 2 * 2])
+    except OSError as err:
+        msg = f"cannot run ffmpeg: {err.strerror}"
+        raise AudioError(msg) from err
+    pcm = array("h", result.stdout[: len(result.stdout) // 4 * 4])
     if sys.byteorder == "big":
         pcm.byteswap()
-    return [s / _PCM16_FULL_SCALE for s in pcm], SAMPLE_RATE
+    samples = [s / _PCM16_FULL_SCALE for s in pcm]
+    return _downmix(samples, 2, channel), SAMPLE_RATE
 
 
 def _resample(samples: list[float], rate: int) -> list[float]:
@@ -148,7 +149,5 @@ def convert(
 
 def pad(pcm: bytes) -> bytes:
     """Pad to whole 512-byte blocks: one 00 end marker, then FF."""
-    remainder = len(pcm) % BLOCK_BYTES
-    if remainder == 0:
-        return pcm
-    return pcm + b"\x00" + b"\xff" * (BLOCK_BYTES - remainder - 1)
+    marked = pcm + b"\x00"
+    return marked + b"\xff" * (-len(marked) % BLOCK_BYTES)
